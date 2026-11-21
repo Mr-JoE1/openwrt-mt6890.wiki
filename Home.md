@@ -13,7 +13,7 @@ Wi-Fi and A/B sysupgrade are implemented as small netifd and sysupgrade shell pa
 
 | | |
 |---|---|
-| Final factory image | sha256 `065c67d7…` (64 MiB UBI, `squashfs-factory-rootfs.bin`) |
+| Final factory image | sha256 `4c17d32a…` (64 MiB UBI, `squashfs-factory-rootfs.bin`) |
 | Kernel modules in the image | **136/136** stock `.ko` hash-verified |
 | `mt6890-sysupgrade` tests | **120/120** mocked cases (89 A/B + migration, 31 bootok) |
 | `mt6890-mtkmipc` / `mt6890-mtkwifi` tests | 51/51 · 72/72 mocked cases (243 total) |

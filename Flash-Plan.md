@@ -30,24 +30,54 @@ Your own build will have a different sha256 (timestamps, your stock inputs). Rec
   sha256-pinned), and every one of its four copies is read back.
 * **Automatic fallback**: the new slot gets `tries = 03`. If it fails to boot, the preloader's tries counter
   returns the unit to the untouched stock slot.
+* **The image ships ARMED** (`/etc/mt6890-armed`): the boot-time good-boot marker is suppressed, so a 24.10 that boots
+  but is unreachable (wrong LAN ports, Wi-Fi disabled) does **not** disarm the fallback. Only `mt6890-bootctl confirm`,
+  run by someone who reached the device, clears the tries. Until then every power cycle counts towards the fallback.
+* **Every rootfs write is read back**: the flash script compares the sha256 of slot A read from NAND with the image
+  before the record is switched. `mtd write` returning 0 is not trusted.
 * **Recoverable from any running Linux**: a wrong record can be fixed with `mt6890-bootctl set <slot>` (24.10) or the
   equivalent raw `dd-nand` write (stock). This matters because the preloader download agent can't write `misc`.
 
 ## Known unknowns
 
-All three **fail closed**: in every case the unit boots the untouched stock slot.
+Verified on the reference unit (read-only captures from a stock DWR-2000M A3, see Lessons):
+
+| Question | Finding | Evidence |
+|---|---|---|
+| Record layout | byte-exact as decoded: `00414230 ffffffff 0e 00 01 01 0f 00 01 01` (B active, both `success=01`, `tries=00`), 4 identical copies | `dd` of `misc` @2048 + 256 KiB × n |
+| Preloader reads it the same way | `[QL_AB] metadata.slots[0].priority:14, slots[1].priority:15` | persistent boot log in `expdb` (mtd5) |
+| Secure boot | **enforced**: `sboot_state = 0x1`, `img_auth_required = 1` for every image LK loads (preloader, LK, TEE, boot, …). None of those are written by this port. | `expdb` |
+| Does LK verify the rootfs *content*? | **No.** LK verifies the `rootfs_sig_*` certificate chain (`ROOTFS_SIG_VFY Success`) and passes the signed 32-byte hash to the kernel as `/chosen/rootfs,hashvallist`. The stock 4.19.205 kernel (decompressed from `boot_a`) contains **no** consumer of `hashvallist`/`rootfs,sigval`/`rootfs,pubk`; `kernel.config` has no `DM_VERITY`/`IMA`. Nothing in stock userspace reads it either. The flash never touches `rootfs_sig_a`, so the certificate check keeps passing. | `strings` of `lk_a.img`, the decompressed kernel `Image`, `/proc/device-tree/chosen`, `rootfs_sig_a/b` dumps (identical `cert1` headers) |
+| Bad blocks | 0 on every partition, erasesize `0x40000` = the image's PEB | `/sys/class/mtd/*/bad_blocks` |
+| Stock tools | `mtd`, `flash_erase`/`nandwrite`/`nanddump`, `dd-nand`, `sha256sum`, TLS-capable `wget` (uclient-fetch + libssl) | `command -v` on stock |
+
+Still unobserved (hardware-only, fail closed):
 
 | Unknown | Why it's believed fine | If wrong |
 |---|---|---|
-| Does LK verify the rootfs *content* against `rootfs_sig_a`? | Both slots' signature partitions hold the same static MTK certificates (validity 2015–2035); the X28 analysis found no content check | LK refuses slot A → fallback to B |
-| Does LK rewrite `ubi.mtd=` to 29 for slot A? | LK carries `bootslot=a/b` strings; B already boots with `ubi.mtd=42` | slot A doesn't mount root → tries exhausted → B |
+| Does LK rewrite `ubi.mtd=` to 29 for slot A? | LK carries `bootslot=a/b` strings; B already boots with `ubi.mtd=42`; the `expdb` log shows earlier boots with A at priority 15 | slot A doesn't mount root → tries exhausted → B |
 | Preloader tries threshold | X28 decodes 6; we write 3 | fallback happens sooner or later, but it happens |
+| Stock slot A content | On the reference unit `rootfs_a` ≠ `rootfs_b` (different sha256); A may be an older stock build. The `rehearse` step (below) proves whether A boots before any custom image is written. | rehearsal falls back to B after the tries; `revert` the record from stock |
+
+On units where the record shows `b_success != 01`, the stock boot-done script (`zmtk_boot_done`) clones slot B over
+slot A on every stock boot. The flash script prints a warning in that case: a fallback to stock will then overwrite
+24.10 in A (harmless), and "A keeps the failed image" below does not hold.
 
 ## Prerequisites
 
-* A flashing PC on the router's LAN, SSH access to the stock firmware.
-* The image on the flashing PC, with its sha256 recorded, and the first/last 1 KiB hexdumps of the file saved for comparison.
-* Optional but recommended: UART at 1.8 V, 921600 8N1, to watch the first boot.
+* A flashing PC on the router's LAN (Linux or WSL — the dumps are streamed over `ssh` into files; avoid PowerShell
+  redirects for binary data), SSH access to the stock firmware.
+* The image on the flashing PC with its sha256 recorded. The flash script takes the sha256 as a **mandatory argument**
+  and checks it on the unit, then again on the NAND readback.
+* **Mandatory before any write — full off-device dumps**, streamed from the PC (RAM on the unit is too small):
+  `misc`, `rootfs_a`, `rootfs_b`, `rootfs_sig_a/b`, `boot_a/b` via `ssh root@<router> "nanddump -q /dev/mtdN" > file`,
+  sha256 compared with the on-device sums the script prints. They are the only recovery for anything this plan did not
+  foresee. The script stops at a gate until you confirm they exist.
+* **Required for the first flashes of a new unit batch**: UART at 1.8 V, 921600 8N1, to watch the first boot. Once the
+  fallback has been *observed* on your hardware revision it can be downgraded to recommended.
+* Run the **dress rehearsal first** (`dwr2000m-flash.sh rehearse`): with both slots still stock, only the record is
+  switched to A; reboot; `status` must show `booted=a`; `revert`; reboot. Ten minutes, zero risk, and it turns the
+  preloader fallback from a decoded assumption into something you have seen.
 
 ## Steps
 
@@ -94,12 +124,12 @@ Read back all four copies and byte-compare them with the intended record. **Do n
 | Check | Expected |
 |---|---|
 | `grep -o 'ubi.mtd=[^ ]*' /proc/cmdline` | `ubi.mtd=29` |
-| `mt6890-bootctl status` | `active=a booted=a copies_consistent=yes` |
+| `mt6890-bootctl status` | `active=a booted=a copies_consistent=yes armed=yes` |
 | `uci show network.wan` | `proto='mtkmipc'` (the migration ran) |
 | `wifi status` | `ra0` (2.4 GHz) and `rai0` (5 GHz) once enabled; default SSIDs `DWR-2000M` / `DWR-2000M-5G` |
 | `ifstatus wan` | cellular data call up (mtkmipc via the stock `mipc_wan_cli`) |
 | `ls /lib/modules/4.19.205 \| wc -l` | `136` |
-| `logread \| grep mt6890-bootok` | tries reset for slot A |
+| `logread \| grep mt6890-bootok` | `armed: tries NOT reset (run 'mt6890-bootctl confirm' ...)` |
 
 The default wireless config ships disabled with a placeholder key. Set your own key and enable the radios before
 `wifi`. Keep a wired or still-associated client until the new SSIDs are confirmed.
@@ -113,17 +143,19 @@ so the migration converts it.
 
 ### 7. Success criteria (all must hold)
 
-Boots from A; bootctl consistent; both Wi-Fi bands up with your SSIDs; cellular data up; 136 modules; config migrated;
-`mt6890-bootok` logged a tries reset. Then reboot once more and confirm the unit **stays** on A.
+Boots from A; bootctl consistent; both Wi-Fi bands up with your SSIDs; cellular data up; 136 modules; config migrated.
+**Only then** run `mt6890-bootctl confirm` (tries → 00, `armed=no`), reboot once more and confirm the unit **stays** on A.
+If you never reach the device: power-cycle it three times and the preloader returns it to stock B by itself.
 
 ## Rollback
 
 | Situation | Action |
 |---|---|
-| A doesn't boot | Wait: the preloader falls back to B after the failed tries. A hard power-cycle speeds it up. A keeps the failed image for inspection. |
+| A doesn't boot, or boots but is unreachable | Power-cycle until the preloader falls back to B (tries = 3; the image is armed, so an unreachable boot still counts as a failed try). A keeps the failed image for inspection unless `b_success != 01` on your unit (then stock re-clones B over A). |
 | A boots but is unusable | From 24.10: `mt6890-bootctl set b && reboot` (or `mt6890-bootctl rollback`). |
-| Back on stock B, record still selects A | Write B's priority/tries via the raw stock `dd-nand` record write, read back, reboot. |
-| Config needed on stock again | Restore `/tmp/stock-config-backup.tgz` (stock `/etc` + `/data`); the original `misc` bytes are in `misc-record-before.txt`. |
+| Back on stock B, record still selects A | `sh dwr2000m-flash.sh revert <backup>/original-record.hex` (stock `dd-nand`, all 4 copies, read back), then reboot. |
+| Config needed on stock again | Restore `/tmp/stock-config-backup.tgz` (stock `/etc` + `/data`); the original `misc` bytes are in `<backup>/misc-records.txt`. |
+| LK halts on slot A (not expected, see the verified table) | Hard brick without a MediaTek DA tool. This is what the mandatory `rootfs_a` / `rootfs_sig_a` dumps are for. |
 
 Note: once 24.10 runs from A, the next `sysupgrade` targets the *other* slot, which is stock B. Stock fallback exists
 only until that first 24.10 → 24.10 upgrade. Keep a full partition backup before doing it.
