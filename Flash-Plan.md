@@ -49,6 +49,7 @@ Verified on the reference unit (read-only captures from a stock DWR-2000M A3, se
 | Secure boot | **enforced**: `sboot_state = 0x1`, `img_auth_required = 1` for every image LK loads (preloader, LK, TEE, boot, …). None of those are written by this port. | `expdb` |
 | Does LK verify the rootfs *content*? | **No.** LK verifies the `rootfs_sig_*` certificate chain (`ROOTFS_SIG_VFY Success`) and passes the signed 32-byte hash to the kernel as `/chosen/rootfs,hashvallist`. The stock 4.19.205 kernel (decompressed from `boot_a`) contains **no** consumer of `hashvallist`/`rootfs,sigval`/`rootfs,pubk`; `kernel.config` has no `DM_VERITY`/`IMA`. Nothing in stock userspace reads it either. The flash never touches `rootfs_sig_a`, so the certificate check keeps passing. | `strings` of `lk_a.img`, the decompressed kernel `Image`, `/proc/device-tree/chosen`, `rootfs_sig_a/b` dumps (identical `cert1` headers) |
 | Bad blocks | 0 on every partition, erasesize `0x40000` = the image's PEB | `/sys/class/mtd/*/bad_blocks` |
+| Kernel images | `boot_a == boot_b`, identical to the kernel image the port was built against | sha256 of the `boot_a`/`boot_b` dumps |
 | Stock tools | `mtd`, `flash_erase`/`nandwrite`/`nanddump`, `dd-nand`, `sha256sum`, TLS-capable `wget` (uclient-fetch + libssl) | `command -v` on stock |
 
 Still unobserved (hardware-only, fail closed):
@@ -67,10 +68,26 @@ slot A on every stock boot. The flash script prints a warning in that case: a fa
 
 * A flashing PC on the router's LAN (Linux or WSL — the dumps are streamed over `ssh` into files; avoid PowerShell
   redirects for binary data), SSH access to the stock firmware.
+* **Stock SSH facts (reference unit)**: the login user is `admin` (uid 0, full root), **not** `root`. The stock dropbear
+  offers only an `ssh-rsa` host key, which OpenSSH ≥ 8.8 refuses ("no matching host key type found. Their offer:
+  ssh-rsa"). Working `~/.ssh/config` on the PC:
+
+  ```
+  Host dwr
+      HostName <router-ip>
+      User admin
+      HostKeyAlgorithms +ssh-rsa
+      PubkeyAcceptedAlgorithms +ssh-rsa
+  ```
+
+  `nanddump` may print `ECC: N corrected bitflip(s) at offset 0x...` on stderr on aging NAND: corrected, harmless, not
+  an error. Dumping the **running** slot (`rootfs_b`) gives a different sha256 on every read (live UBI: `rootfs_data`
+  writes, wear-levelling, scrubbing) — expected; the idle `rootfs_a` and `misc` dump identically every time and must
+  match the on-device sums exactly.
 * The image on the flashing PC with its sha256 recorded. The flash script takes the sha256 as a **mandatory argument**
   and checks it on the unit, then again on the NAND readback.
 * **Mandatory before any write — full off-device dumps**, streamed from the PC (RAM on the unit is too small):
-  `misc`, `rootfs_a`, `rootfs_b`, `rootfs_sig_a/b`, `boot_a/b` via `ssh root@<router> "nanddump -q /dev/mtdN" > file`,
+  `misc`, `rootfs_a`, `rootfs_b`, `rootfs_sig_a/b`, `boot_a/b` via `ssh admin@<router> "nanddump -q /dev/mtdN" > file`,
   sha256 compared with the on-device sums the script prints. They are the only recovery for anything this plan did not
   foresee. The script stops at a gate until you confirm they exist.
 * **Required for the first flashes of a new unit batch**: UART at 1.8 V, 921600 8N1, to watch the first boot. Once the
