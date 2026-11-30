@@ -1,6 +1,23 @@
-# Module: `scripts/` (`ab_guard.sh`)
+# Module: `scripts/`
 
-`scripts/ab_guard.sh` is the only script published in `scripts/`. It is a build-time guard that **refuses a staged
+Published scripts, by role:
+
+| Script | Role |
+|---|---|
+| `ab_guard.sh` | build-time guard against the stock slot-cloning logic (this page) |
+| `verify-image.py` | offline audit of a built image before it is tagged: UBI geometry, volume table, squashfs contents, vendor-binary hashes, stamp, forbidden files |
+| `kmod-provides.py` | derives the `kmod-*` PROVIDES of `vendor-kernel-4.19.205` from the device kernel config and shipped modules; `--explain <kmod>` |
+| `publish-feed.py` | builds, signs and uploads the release's core opkg feed; excludes `vendor-*` and asserts the asset list |
+| `device-validate.sh` | the on-device release gate, 102 checks ([[Validating]]) |
+| `dwr2000m-flash.sh` | the on-device first-install flasher: phases, dump gate, sha-gated fetch, write + read-back, boot record ([[Installing]]) |
+| `install.sh` | the PC-side one-line installer wrapping the above ([[Installing]]) |
+| `import-stock.sh` | populates `package/vendor/*/files` from your own stock dump (never published content) |
+
+Each has a host test under `scripts/tests/`.
+
+## `ab_guard.sh`
+
+A build-time guard that **refuses a staged
 rootfs containing the stock A/B "sync" logic**.
 
 ## What it guards against
@@ -61,9 +78,3 @@ prints `ab_guard: REFUSED - stock A/B sync logic present in <target>` on stderr.
 
 Requirements: `bash` (arrays, `pipefail`, process substitution), GNU `grep`/`find`/`tar`, `mktemp`, and `zstd` for
 `.zst` input.
-
-## Not published: import and verification tooling
-
-The import and verification tooling from the development workflow (the sha256-pinned stock importer and the offline
-image verifier that calls this guard) is intentionally not published. Both depend on the private evidence tree from
-the reference unit. The methodology is described in [[Lessons]] (§3–§5, §8–§10).

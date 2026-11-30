@@ -103,6 +103,6 @@ bash scripts/ab_guard.sh <rootfs-dir | rootfs.tar[.gz|.xz|.zst]>   # 0 clean, 1 
 * Make the partition dumps from Linux or WSL (`ssh dwr "nanddump -q /dev/mtdN" > file`), never through PowerShell redirects — they are binary.
 
 
-Nothing has been flashed to hardware yet. The first install writes only the idle `rootfs_X` slot and the `misc` boot
-record, with read-back gates at every step. Follow [[Flash-Plan]] exactly, and read its known unknowns first. Later
-24.10 → 24.10 upgrades use plain `sysupgrade` with the `.tar` (see [[Modules-Sysupgrade]]).
+Flashing a unit: [[Installing]] (one-liner or manual, both built on `scripts/dwr2000m-flash.sh`), then
+[[Validating]] on the result. The first install writes only the idle `rootfs_X` slot and the `misc` boot record, with
+read-back gates at every step. Later upgrades between releases use plain `sysupgrade` (see [[Modules-Sysupgrade]]).

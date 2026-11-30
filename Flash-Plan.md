@@ -3,8 +3,9 @@
 The procedure for the first install of the 24.10 image on a unit running stock firmware. It writes **only** the
 idle A/B rootfs slot and the `misc` boot record. Every write is gated on a read-back of the previous step.
 
-> **Status:** prepared, not yet executed on hardware. Steps and expected values below come from the stock scripts,
-> the image build and 243 mocked tests. The three hardware-only unknowns are listed under [Known unknowns](#known-unknowns).
+> **Status:** executed on the reference unit (v3.1 → v3.2.x, slots A and B, cold power cycles) exactly as written below.
+> This page is kept as the engineering record of the procedure and its gates. For the user-facing steps use
+> [[Installing]] (the one-liner wraps `dwr2000m-flash.sh`, which implements these phases) and [[Recovery]].
 
 ## The artefact
 
