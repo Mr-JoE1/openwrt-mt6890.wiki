@@ -61,6 +61,11 @@ stock firmware stays one reboot away.
 * **netifd plugins for the stock daemons.** Cellular is a protocol handler (`proto mtkmipc`) over `mipc_wan_cli`; Wi-Fi
   is a wireless handler (`mtwifi`) rendering UCI into the stock `.dat` profiles and driving the stock `/sbin/wifi`.
 
+## Support
+
+This port is maintained in spare time, on hardware the vendor dropped. If it helped, you can
+[buy me a coffee ☕](https://buymeacoffee.com/mrjo3) — it funds the next teardown.
+
 ## Author
 
 Maher ([@Mr-JoE1](https://github.com/Mr-JoE1)). MIT; vendor binaries keep their original licenses and are not part of
