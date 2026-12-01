@@ -27,6 +27,7 @@ stock firmware stays one reboot away.
 | [[Recovery]] | the A/B fallback decision table, going back to stock, and the things that look broken but are not (ubus socket, 5 vs 6 signatures, SQM device, BF-CBC) |
 | [[Validating]] | `device-validate.sh`: the 102 checks and how to read a run |
 | [[Catalog]] | what is in the image, what installs with `opkg`, what the kernel provably cannot do |
+| [[Etisalat-UAE]] | **UAE / Etisalat (e&) users:** is your unit the right one, and what OpenWrt gives you on 5G Home |
 
 ## Engineering
 
